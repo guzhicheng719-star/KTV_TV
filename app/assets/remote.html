@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>K歌TV 遥控</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:#0b0918;color:#eee;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;padding-bottom:190px}
+header{position:sticky;top:0;z-index:9;background:linear-gradient(180deg,#1a1436,#12102a);padding:12px 14px 10px;border-bottom:1px solid #241d45}
+h1{font-size:15px;margin:0;font-weight:600;color:#cfc7f5;letter-spacing:.5px}
+#now{margin-top:6px;font-size:16px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#meta{margin-top:3px;font-size:12px;color:#8b83b8}
+.search{display:flex;gap:8px;padding:10px 12px}
+input[type=text]{flex:1;background:#171233;border:1px solid #2c2457;color:#fff;border-radius:10px;padding:11px 12px;font-size:15px;outline:none}
+button{border:0;border-radius:10px;background:#2a2250;color:#fff;font-size:15px;padding:11px 14px}
+button:active{background:#3d3373}
+.list{padding:0 10px}
+.row{display:flex;align-items:center;gap:10px;padding:12px 8px;border-bottom:1px solid #1b1638}
+.row:active{background:#171333}
+.row .t{flex:1;min-width:0}
+.row .n{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .s{font-size:12px;color:#8b83b8;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .go{background:#3b2f74;border-radius:9px;padding:9px 14px;font-size:14px}
+.bar{position:fixed;left:0;right:0;bottom:0;background:#100d22;border-top:1px solid #241d45;padding:8px 12px 14px}
+.vol{display:flex;align-items:center;gap:10px;padding:6px 2px 10px}
+.vol .ic{font-size:16px;width:22px;text-align:center;color:#9b93c9}
+input[type=range]{flex:1;-webkit-appearance:none;height:4px;border-radius:2px;background:#2c2457;outline:none}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;border-radius:50%;background:#8b6bff}
+#volv{width:42px;text-align:right;font-size:12px;color:#9b93c9}
+.ctrl{display:flex;gap:8px}
+.ctrl button{flex:1;padding:13px 0;font-size:16px}
+.mode{background:#3a2a70}
+.play{background:#4a37a0}
+small{color:#6f679a}
+</style>
+</head>
+<body>
+<header>
+  <h1>K歌TV · 手机点歌</h1>
+  <div id="now">正在连接…</div>
+  <div id="meta"></div>
+</header>
+
+<div class="search">
+  <input id="q" type="text" placeholder="搜歌名 / 歌手" autocomplete="off">
+  <button onclick="load()">搜索</button>
+</div>
+<div class="list" id="list"></div>
+
+<div class="bar">
+  <div class="vol">
+    <div class="ic">🔈</div>
+    <input id="vol" type="range" min="0" max="100" value="50" oninput="setVol(this.value)">
+    <div id="volv">50%</div>
+  </div>
+  <div class="ctrl">
+    <button onclick="act('prev')">⏮</button>
+    <button class="play" onclick="act('pause')">▶︎/⏸</button>
+    <button onclick="act('next')">⏭</button>
+    <button class="mode" id="mode" onclick="toggleMode()">伴奏</button>
+  </div>
+</div>
+
+<script>
+let curMode='伴奏', dragging=false;
+const $=id=>document.getElementById(id);
+async function api(p){ const r=await fetch(p,{cache:'no-store'}); return r.json(); }
+function esc(s){return (s||'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}
+async function load(){
+  const q=encodeURIComponent($('q').value.trim());
+  let d; try{ d=await api('/api/songs?ps=200&q='+q); }catch(e){ return; }
+  const songs=d.songs||[];
+  $('list').innerHTML = songs.map(s=>
+    `<div class="row"><div class="t"><div class="n">${esc(s.n)}</div>
+     <div class="s">${esc(s.s)} · ${esc(s.c)}</div></div>
+     <div class="go" onclick="play(${s.i})">点歌</div></div>`).join('')
+    || '<div class="row"><small>没有匹配的歌</small></div>';
+  if((d.total||0)>songs.length){ $('list').innerHTML += `<div class="row"><small>共 ${d.total} 首，只显示前 ${songs.length} 首，输入关键词缩小范围</small></div>`; }
+}
+async function play(i){ await api('/api/play?i='+i); setTimeout(state,600); }
+async function act(a){ await api('/api/'+a); setTimeout(state,400); }
+async function toggleMode(){
+  curMode = curMode==='伴奏'?'原唱':'伴奏';
+  await api('/api/mode?m='+encodeURIComponent(curMode));
+  $('mode').textContent=curMode; setTimeout(state,900);
+}
+let vt=null;
+function setVol(v){
+  $('volv').textContent=v+'%';
+  clearTimeout(vt);
+  vt=setTimeout(()=>{ api('/api/vol?v='+v); },120);
+}
+async function state(){
+  try{
+    const d=await api('/api/state');
+    $('now').textContent=(d.playing?'▶ ':'⏸ ')+(d.title||'未点歌');
+    $('meta').textContent=(d.mode||'')+(d.quality?' · '+d.quality:'')+(d.playing?' · 正在播放':'');
+    curMode=d.mode||curMode; $('mode').textContent=curMode;
+    if(document.activeElement!==$('vol') && typeof d.volume==='number'){
+      $('vol').value=d.volume; $('volv').textContent=d.volume+'%';
+    }
+  }catch(e){ $('now').textContent='连接中断，请确认和电视同一个 WiFi'; }
+}
+load(); state(); setInterval(state,2500);
+</script>
+</body>
+</html>
